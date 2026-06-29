@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Qwintry Cart</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f5f5f5; color: #333; padding: 20px; max-width: 1100px; margin: 0 auto; }
+    h1 { margin-bottom: 20px; }
+    h2 { margin: 20px 0 12px; font-size: 1.3em; }
+    .section { background: #fff; border-radius: 8px; padding: 20px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+    .form-row { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    .form-row input, .form-row select { padding: 8px 12px; border: 1px solid #ddd; border-radius: 4px; font-size: 14px; }
+    .form-row input[type="text"], .form-row input[type="url"] { flex: 1; min-width: 200px; }
+    .form-row input[type="number"] { width: 100px; }
+    button { padding: 8px 16px; border: none; border-radius: 4px; cursor: pointer; font-size: 14px; }
+    .btn-primary { background: #2563eb; color: #fff; }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-danger { background: #ef4444; color: #fff; }
+    .btn-danger:hover { background: #dc2626; }
+    .btn-secondary { background: #6b7280; color: #fff; }
+    .btn-secondary:hover { background: #4b5563; }
+    .btn-success { background: #16a34a; color: #fff; }
+    .btn-success:hover { background: #15803d; }
+    .btn-sm { padding: 4px 10px; font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid #eee; }
+    th { background: #f9fafb; font-weight: 600; font-size: 13px; color: #666; }
+    .rub { color: #888; font-size: 0.9em; }
+    .totals { margin-top: 16px; padding: 16px; background: #f0f7ff; border-radius: 6px; }
+    .totals .line { display: flex; justify-content: space-between; padding: 4px 0; }
+    .totals .line.total { font-weight: bold; font-size: 1.1em; border-top: 2px solid #2563eb; margin-top: 8px; padding-top: 8px; }
+    .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+    .shipping-methods { margin-top: 12px; }
+    .shipping-methods table th, .shipping-methods table td { font-size: 13px; }
+    .status { padding: 8px 12px; border-radius: 4px; margin-top: 8px; font-size: 13px; display: none; }
+    .status.info { display: block; background: #dbeafe; color: #1e40af; }
+    .status.error { display: block; background: #fee2e2; color: #991b1b; }
+    .status.success { display: block; background: #dcfce7; color: #166534; }
+    .diff-cheaper { color: #16a34a; font-weight: 600; }
+    .diff-expensive { color: #ef4444; font-weight: 600; }
+    .price-rub-input { width: 90px; padding: 4px 6px; border: 1px solid #ddd; border-radius: 4px; font-size: 13px; }
+    a { color: #2563eb; }
+    .empty { color: #999; padding: 20px; text-align: center; }
+    .qty-controls { display: flex; align-items: center; gap: 4px; }
+    .qty-controls button { padding: 2px 8px; font-size: 14px; }
+    .method-filters { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+    .method-filters label { font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 4px; }
+    .method-filters .filter-title { font-size: 13px; font-weight: 600; color: #666; }
+  </style>
+</head>
+<body>
+  <h1>Qwintry Cart &middot; <a href="/prices" style="font-size:0.6em;font-weight:normal">Таблица цен доставки</a></h1>
+
+  <!-- Catalog Section -->
+  <div class="section">
+    <h2>Каталог товаров</h2>
+    <div class="form-row">
+      <input type="text" id="item-name" placeholder="Название">
+      <input type="url" id="item-url" placeholder="Ссылка на товар">
+      <input type="number" id="item-price" placeholder="Цена $" step="0.01" min="0">
+      <input type="number" id="item-weight" placeholder="Вес" step="0.01" min="0">
+      <select id="item-unit">
+        <option value="kg">kg</option>
+        <option value="oz">oz</option>
+      </select>
+      <input type="number" id="item-price-rub" placeholder="Цена в РФ ₽" step="1" min="0">
+      <button class="btn-primary" onclick="addCatalogItem()">Добавить</button>
+    </div>
+    <table id="catalog-table">
+      <thead>
+        <tr>
+          <th>Название</th>
+          <th>Цена USD</th>
+          <th>Вес</th>
+          <th>Цена в РФ</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="catalog-body"></tbody>
+    </table>
+  </div>
+
+  <!-- Cart Section -->
+  <div class="section">
+    <h2>Корзина</h2>
+    <div class="toolbar">
+      <label>Город: <select id="city-select" onchange="updateCart()"></select></label>
+      <button class="btn-secondary btn-sm" onclick="fetchExchangeRate()">Курс ЦБ</button>
+      <span id="rate-display"></span>
+      <label>Курс USD: <input type="number" id="manual-rate" placeholder="авто" step="0.01" min="0" style="width:80px;padding:4px 6px;border:1px solid #ddd;border-radius:4px;font-size:13px" onchange="onManualRateChange()"></label>
+      <label><input type="checkbox" id="card-commission" checked onchange="onSettingsChange()"> Комиссия 2% (зарубежная карта)</label>
+      <button class="btn-danger btn-sm" onclick="clearCart()">Очистить корзину</button>
+    </div>
+    <div class="method-filters" id="method-filters" style="display:none">
+      <span class="filter-title">Тарифы:</span>
+      <div id="method-checkboxes"></div>
+    </div>
+    <table id="cart-table">
+      <thead>
+        <tr>
+          <th>Товар</th>
+          <th>Цена</th>
+          <th>Вес</th>
+          <th>Кол-во</th>
+          <th>Сумма</th>
+          <th>Доставка</th>
+          <th>С доставкой</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="cart-body"></tbody>
+    </table>
+    <div id="cart-empty" class="empty">Корзина пуста</div>
+    <!-- colspan matches 8 cart columns -->
+    <div class="totals" id="cart-totals" style="display:none">
+      <div class="line"><span>Товары:</span><span id="total-items"></span></div>
+      <div class="line"><span>Общий вес:</span><span id="total-weight"></span></div>
+      <div class="line" id="commission-line" style="display:none"><span>Комиссия 2%:</span><span id="total-commission"></span></div>
+      <div class="line"><span>Доставка:</span><span id="total-shipping"></span></div>
+      <div class="line total"><span>Итого:</span><span id="total-all"></span></div>
+    </div>
+    <div class="shipping-methods" id="shipping-methods" style="display:none">
+      <h3 style="font-size:14px;margin-bottom:6px;">Варианты доставки</h3>
+      <table>
+        <thead><tr><th>Метод</th><th>Стоимость</th></tr></thead>
+        <tbody id="shipping-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Refresh prices -->
+  <div class="section">
+    <div class="toolbar">
+      <button class="btn-success" onclick="refreshPrices()" id="refresh-btn">Обновить таблицу цен Qwintry</button>
+    </div>
+    <div id="refresh-status" class="status"></div>
+    <pre id="scraper-log" style="display:none;max-height:300px;overflow:auto;background:#1e1e1e;color:#d4d4d4;padding:12px;border-radius:6px;font-size:12px;margin-top:8px;line-height:1.5;white-space:pre-wrap"></pre>
+  </div>
+
+  <script>
+    let catalog = [];
+    let cart = [];
+    let exchangeRate = null;
+    let shippingMethods = {};
+    let selectedShipping = null;
+    let allMethods = [];
+    let enabledMethods = new Set();
+
+    const OZ_TO_KG = 0.0283495;
+    const CARD_COMMISSION = 0.02;
+
+    function getEffectiveRate() {
+      const manual = parseFloat(document.getElementById('manual-rate').value);
+      return !isNaN(manual) && manual > 0 ? manual : exchangeRate;
+    }
+
+    function getCommissionMultiplier() {
+      return document.getElementById('card-commission').checked ? (1 + CARD_COMMISSION) : 1;
+    }
+
+    function weightInKg(w, unit) {
+      return unit === 'oz' ? w * OZ_TO_KG : w;
+    }
+
+    function fmtUsd(v) {
+      return '$' + v.toFixed(2);
+    }
+
+    function fmtRub(usd) {
+      const rate = getEffectiveRate();
+      if (!rate) return '';
+      const rub = usd * rate * getCommissionMultiplier();
+      return ' (' + rub.toFixed(0) + ' ₽)';
+    }
+
+    function fmtShippingRub(str) {
+      const rate = getEffectiveRate();
+      if (!rate) return '';
+      const num = parseFloat(str.replace(/[^0-9.]/g, ''));
+      if (isNaN(num)) return '';
+      return ' (' + (num * rate).toFixed(0) + ' ₽)';
+    }
+
+    function onManualRateChange() {
+      renderCatalog();
+      updateCart();
+    }
+
+    function onSettingsChange() {
+      renderCatalog();
+      updateCart();
+    }
+
+    async function loadCatalog() {
+      catalog = await (await fetch('/api/catalog')).json();
+      renderCatalog();
+    }
+
+    async function loadCart() {
+      cart = await (await fetch('/api/cart')).json();
+      await updateCart();
+    }
+
+    function renderCatalog() {
+      const tb = document.getElementById('catalog-body');
+      if (!catalog.length) {
+        tb.innerHTML = '<tr><td colspan="5" class="empty">Каталог пуст</td></tr>';
+        return;
+      }
+      tb.innerHTML = catalog.map(item => {
+        const wKg = weightInKg(item.weight, item.weight_unit);
+        const wLabel = item.weight + ' ' + item.weight_unit + (item.weight_unit === 'oz' ? ' (' + wKg.toFixed(3) + ' kg)' : '');
+        const name = item.name || 'Товар #' + item.id;
+        const nameHtml = item.url ? '<a href="' + item.url + '" target="_blank">' + esc(name) + '</a>' : esc(name);
+        let priceRubCell = '<input type="number" class="price-rub-input" placeholder="₽" value="' +
+          (item.price_rub || '') + '" onchange="updatePriceRub(' + item.id + ', this.value)">';
+        if (item.price_rub && getEffectiveRate()) {
+          const usdInRub = item.price_usd * getEffectiveRate() * getCommissionMultiplier();
+          const diff = ((usdInRub - item.price_rub) / item.price_rub) * 100;
+          const cls = diff < 0 ? 'diff-cheaper' : 'diff-expensive';
+          const sign = diff < 0 ? '' : '+';
+          priceRubCell += ' <span class="' + cls + '">' + sign + diff.toFixed(1) + '%</span>';
+        }
+        return '<tr>' +
+          '<td>' + nameHtml + '</td>' +
+          '<td>' + fmtUsd(item.price_usd) + fmtRub(item.price_usd) + '</td>' +
+          '<td>' + wLabel + '</td>' +
+          '<td>' + priceRubCell + '</td>' +
+          '<td><button class="btn-primary btn-sm" onclick="addToCart(' + item.id + ')">В корзину</button> ' +
+          '<button class="btn-danger btn-sm" onclick="deleteCatalogItem(' + item.id + ')">✕</button></td>' +
+          '</tr>';
+      }).join('');
+    }
+
+    async function addCatalogItem() {
+      const name = document.getElementById('item-name').value.trim();
+      const url = document.getElementById('item-url').value.trim();
+      const price = parseFloat(document.getElementById('item-price').value);
+      const weight = parseFloat(document.getElementById('item-weight').value);
+      const unit = document.getElementById('item-unit').value;
+      if (isNaN(price) || isNaN(weight)) return alert('Укажите цену и вес');
+      const priceRub = parseFloat(document.getElementById('item-price-rub').value) || null;
+      await fetch('/api/catalog', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({name, url, price_usd: price, weight, weight_unit: unit, price_rub: priceRub})
+      });
+      document.getElementById('item-name').value = '';
+      document.getElementById('item-url').value = '';
+      document.getElementById('item-price').value = '';
+      document.getElementById('item-weight').value = '';
+      document.getElementById('item-price-rub').value = '';
+      await loadCatalog();
+    }
+
+    async function deleteCatalogItem(id) {
+      await fetch('/api/catalog/' + id, {method: 'DELETE'});
+      await loadCatalog();
+      await loadCart();
+    }
+
+    async function updatePriceRub(id, value) {
+      const priceRub = parseFloat(value) || null;
+      await fetch('/api/catalog/' + id, {
+        method: 'PATCH',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({price_rub: priceRub})
+      });
+      await loadCatalog();
+    }
+
+    async function addToCart(catalogId) {
+      await fetch('/api/cart', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({catalog_id: catalogId})
+      });
+      await loadCart();
+    }
+
+    async function removeFromCart(catalogId) {
+      await fetch('/api/cart/' + catalogId, {method: 'DELETE'});
+      await loadCart();
+    }
+
+    async function clearCart() {
+      await fetch('/api/cart/clear', {method: 'POST'});
+      await loadCart();
+    }
+
+    async function updateCart() {
+      const city = document.getElementById('city-select').value;
+      let totalPrice = 0;
+      let totalWeightKg = 0;
+      const tb = document.getElementById('cart-body');
+
+      if (!cart.length) {
+        tb.innerHTML = '';
+        document.getElementById('cart-empty').style.display = 'block';
+        document.getElementById('cart-totals').style.display = 'none';
+        document.getElementById('shipping-methods').style.display = 'none';
+        return;
+      }
+
+      document.getElementById('cart-empty').style.display = 'none';
+      document.getElementById('cart-totals').style.display = 'block';
+
+      const cartItems = cart.map(c => {
+        const item = catalog.find(i => i.id === c.catalog_id);
+        if (!item) return null;
+        const wKg = weightInKg(item.weight, item.weight_unit) * c.qty;
+        const linePrice = item.price_usd * c.qty;
+        totalPrice += linePrice;
+        totalWeightKg += wKg;
+        return { item, qty: c.qty, wKg, linePrice };
+      }).filter(Boolean);
+
+      shippingMethods = {};
+      selectedShipping = null;
+      let cheapestVal = 0;
+      if (totalWeightKg > 0 && city) {
+        try {
+          const resp = await fetch('/api/shipping?weight_kg=' + totalWeightKg + '&city=' + encodeURIComponent(city));
+          const data = await resp.json();
+          shippingMethods = data.methods || {};
+        } catch(e) {}
+      }
+
+      const methodKeys = Object.keys(shippingMethods).filter(k => enabledMethods.has(k));
+      let cheapest = null;
+      cheapestVal = Infinity;
+      if (methodKeys.length) {
+        methodKeys.forEach(k => {
+          const v = parseFloat(shippingMethods[k].replace(/[^0-9.]/g, ''));
+          if (!isNaN(v) && v < cheapestVal) { cheapestVal = v; cheapest = k; }
+        });
+        selectedShipping = cheapest;
+      } else {
+        cheapestVal = 0;
+      }
+
+      tb.innerHTML = cartItems.map(ci => {
+        const name = ci.item.name || 'Товар #' + ci.item.id;
+        const shippingShare = totalWeightKg > 0 && cheapest ? cheapestVal * (ci.wKg / totalWeightKg) : 0;
+        const withShipping = ci.linePrice + shippingShare;
+        return '<tr>' +
+          '<td>' + esc(name) + '</td>' +
+          '<td>' + fmtUsd(ci.item.price_usd) + fmtRub(ci.item.price_usd) + '</td>' +
+          '<td>' + ci.wKg.toFixed(3) + ' kg</td>' +
+          '<td>' + ci.qty + '</td>' +
+          '<td>' + fmtUsd(ci.linePrice) + fmtRub(ci.linePrice) + '</td>' +
+          '<td>' + (shippingShare > 0 ? fmtUsd(shippingShare) + fmtShippingRub('$' + shippingShare.toFixed(2)) : '—') + '</td>' +
+          '<td>' + (shippingShare > 0 ? fmtUsd(withShipping) + fmtShippingRub('$' + withShipping.toFixed(2)) : fmtUsd(ci.linePrice) + fmtRub(ci.linePrice)) + '</td>' +
+          '<td><button class="btn-danger btn-sm" onclick="removeFromCart(' + ci.item.id + ')">Убрать</button></td>' +
+          '</tr>';
+      }).join('');
+
+      document.getElementById('total-items').textContent = fmtUsd(totalPrice) + fmtRub(totalPrice);
+      document.getElementById('total-weight').textContent = totalWeightKg.toFixed(3) + ' kg';
+
+      const commissionRate = getCommissionMultiplier() - 1;
+      const commissionUsd = totalPrice * commissionRate;
+      if (commissionRate > 0) {
+        document.getElementById('commission-line').style.display = 'flex';
+        const rate = getEffectiveRate();
+        const commRub = rate ? ' (' + (commissionUsd * rate).toFixed(0) + ' ₽)' : '';
+        document.getElementById('total-commission').textContent = fmtUsd(commissionUsd) + commRub;
+      } else {
+        document.getElementById('commission-line').style.display = 'none';
+      }
+
+      if (methodKeys.length) {
+        document.getElementById('shipping-methods').style.display = 'block';
+        document.getElementById('shipping-body').innerHTML = methodKeys.map(k => {
+          const isCheapest = k === cheapest;
+          return '<tr style="' + (isCheapest ? 'font-weight:bold;background:#f0fdf4' : '') + '">' +
+            '<td>' + esc(k) + (isCheapest ? ' ✓' : '') + '</td>' +
+            '<td>' + shippingMethods[k] + fmtShippingRub(shippingMethods[k]) + '</td></tr>';
+        }).join('');
+        const shippingUsd = cheapestVal;
+        document.getElementById('total-shipping').textContent = fmtUsd(shippingUsd) + fmtShippingRub(shippingMethods[cheapest]) + ' (' + cheapest + ')';
+        const grandTotal = totalPrice + commissionUsd + shippingUsd;
+        const rate = getEffectiveRate();
+        const grandRub = rate ? ' (' + (totalPrice * rate * getCommissionMultiplier() + shippingUsd * rate).toFixed(0) + ' ₽)' : '';
+        document.getElementById('total-all').textContent = fmtUsd(grandTotal) + grandRub;
+      } else {
+        document.getElementById('shipping-methods').style.display = 'none';
+        document.getElementById('total-shipping').textContent = 'нет данных';
+        const grandTotal = totalPrice + commissionUsd;
+        const rate = getEffectiveRate();
+        const grandRub = rate ? ' (' + (totalPrice * rate * getCommissionMultiplier()).toFixed(0) + ' ₽)' : '';
+        document.getElementById('total-all').textContent = fmtUsd(grandTotal) + grandRub;
+      }
+    }
+
+    async function fetchExchangeRate() {
+      try {
+        const resp = await fetch('/api/exchange-rate');
+        const data = await resp.json();
+        if (data.rate) {
+          exchangeRate = data.rate;
+          document.getElementById('rate-display').textContent = '1 USD = ' + data.rate.toFixed(2) + ' ₽';
+          renderCatalog();
+          await updateCart();
+        } else {
+          alert('Ошибка: ' + (data.error || 'неизвестная'));
+        }
+      } catch(e) {
+        alert('Не удалось получить курс');
+      }
+    }
+
+    async function refreshPrices() {
+      const btn = document.getElementById('refresh-btn');
+      const status = document.getElementById('refresh-status');
+      const logEl = document.getElementById('scraper-log');
+      btn.disabled = true;
+      btn.textContent = 'Обновление...';
+      status.className = 'status info';
+      status.textContent = 'Запуск скрапера...';
+      status.style.display = 'block';
+      logEl.style.display = 'block';
+      logEl.textContent = '';
+
+      try {
+        const resp = await fetch('/api/refresh-prices', {method: 'POST'});
+        const data = await resp.json();
+        if (!data.ok) {
+          status.className = 'status error';
+          status.textContent = 'Ошибка: ' + (data.error || 'неизвестная');
+          btn.disabled = false;
+          btn.textContent = 'Обновить таблицу цен Qwintry';
+          return;
+        }
+      } catch(e) {
+        status.className = 'status error';
+        status.textContent = 'Ошибка запроса';
+        btn.disabled = false;
+        btn.textContent = 'Обновить таблицу цен Qwintry';
+        return;
+      }
+
+      status.textContent = 'Скрапер запущен, ожидание данных...';
+      const es = new EventSource('/api/refresh-prices/stream');
+      let lineCount = 0;
+      es.onmessage = async function(event) {
+        const msg = JSON.parse(event.data);
+        if (msg.type === 'log') {
+          lineCount++;
+          logEl.textContent += msg.message + '\n';
+          logEl.scrollTop = logEl.scrollHeight;
+          status.textContent = 'Скрапер работает... (' + lineCount + ' строк лога)';
+        } else if (msg.type === 'done') {
+          es.close();
+          if (msg.ok) {
+            status.className = 'status success';
+            status.textContent = 'Таблица цен обновлена!';
+            await loadCities();
+            await loadMethods();
+            await updateCart();
+          } else {
+            status.className = 'status error';
+            status.textContent = 'Ошибка: ' + (msg.error || 'неизвестная');
+          }
+          btn.disabled = false;
+          btn.textContent = 'Обновить таблицу цен Qwintry';
+        }
+      };
+      es.onerror = function() {
+        es.close();
+        status.className = 'status error';
+        status.textContent = 'Соединение с сервером потеряно';
+        btn.disabled = false;
+        btn.textContent = 'Обновить таблицу цен Qwintry';
+      };
+    }
+
+    async function loadCities() {
+      const sel = document.getElementById('city-select');
+      const prev = sel.value;
+      try {
+        const cities = await (await fetch('/api/cities')).json();
+        sel.innerHTML = cities.map(c => '<option value="' + esc(c) + '">' + esc(c) + '</option>').join('');
+        if (prev && cities.includes(prev)) sel.value = prev;
+      } catch(e) {
+        sel.innerHTML = '<option value="Москва">Москва</option><option value="Хабаровск">Хабаровск</option>';
+      }
+    }
+
+    async function loadMethods() {
+      try {
+        allMethods = await (await fetch('/api/methods')).json();
+        enabledMethods = new Set(allMethods);
+        renderMethodFilters();
+      } catch(e) {}
+    }
+
+    function renderMethodFilters() {
+      const container = document.getElementById('method-checkboxes');
+      const filtersDiv = document.getElementById('method-filters');
+      if (!allMethods.length) {
+        filtersDiv.style.display = 'none';
+        return;
+      }
+      filtersDiv.style.display = 'flex';
+      container.innerHTML = allMethods.map(m => {
+        const checked = enabledMethods.has(m) ? 'checked' : '';
+        return '<label><input type="checkbox" ' + checked + ' onchange="toggleMethod(\'' + esc(m) + '\', this.checked)">' + esc(m) + '</label>';
+      }).join('');
+    }
+
+    function toggleMethod(method, on) {
+      if (on) enabledMethods.add(method);
+      else enabledMethods.delete(method);
+      updateCart();
+    }
+
+    function esc(s) {
+      const d = document.createElement('div');
+      d.textContent = s;
+      return d.innerHTML;
+    }
+
+    function truncate(s, n) {
+      return s.length > n ? s.substring(0, n) + '…' : s;
+    }
+
+    (async () => {
+      await loadCities();
+      await loadMethods();
+      await loadCatalog();
+      await loadCart();
+    })();
+  </script>
+</body>
+</html>

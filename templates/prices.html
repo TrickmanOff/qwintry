@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Таблица цен доставки — Qwintry</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f5f5f5; color: #333; padding: 20px; max-width: 1400px; margin: 0 auto; }
+    h1 { margin-bottom: 8px; }
+    .meta { color: #666; font-size: 14px; margin-bottom: 16px; }
+    .meta a { color: #2563eb; text-decoration: none; }
+    .meta a:hover { text-decoration: underline; }
+    .section { background: #fff; border-radius: 8px; padding: 20px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+    .toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+    .toolbar label { font-size: 14px; font-weight: 600; }
+    .toolbar select { padding: 6px 10px; border: 1px solid #ddd; border-radius: 4px; font-size: 14px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #eee; white-space: nowrap; }
+    th { background: #f9fafb; font-weight: 600; color: #666; position: sticky; top: 0; }
+    .empty { color: #999; padding: 40px; text-align: center; }
+    .table-wrap { max-height: 80vh; overflow: auto; }
+    .chart-wrap { position: relative; height: 400px; margin-bottom: 8px; }
+  </style>
+</head>
+<body>
+  <h1>Таблица цен доставки Qwintry</h1>
+  <div class="meta">
+    <span id="updated-at">Загрузка...</span> &middot; <a href="/">Назад к корзине</a>
+  </div>
+
+  <div class="section">
+    <div class="toolbar">
+      <label>Город: <select id="city-select" onchange="renderTable()"></select></label>
+    </div>
+    <div class="chart-wrap"><canvas id="chart-container"></canvas></div>
+  </div>
+
+  <div class="section">
+    <div class="table-wrap">
+      <table>
+        <thead id="prices-head"></thead>
+        <tbody id="prices-body"></tbody>
+      </table>
+    </div>
+    <div id="empty-msg" class="empty" style="display:none">Нет данных. Запустите скрапер для загрузки цен.</div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <script>
+    let allRows = [];
+    let updatedAt = null;
+    let chart = null;
+
+    const METHOD_COLORS = {
+      'Qwintry Flash': '#f59e0b',
+      'Qwintry Economy': '#10b981',
+      'Qwintry Air': '#3b82f6',
+      'Qwintry Smart': '#8b5cf6',
+    };
+
+    async function loadCities() {
+      const sel = document.getElementById('city-select');
+      try {
+        const cities = await (await fetch('/api/cities')).json();
+        sel.innerHTML = cities.map(c => '<option value="' + esc(c) + '">' + esc(c) + '</option>').join('');
+      } catch(e) {
+        sel.innerHTML = '<option value="Москва">Москва</option>';
+      }
+    }
+
+    async function loadPrices() {
+      const city = document.getElementById('city-select').value;
+      try {
+        const resp = await fetch('/api/prices?city=' + encodeURIComponent(city));
+        const data = await resp.json();
+        allRows = data.rows || [];
+        updatedAt = data.updated_at;
+        if (updatedAt) {
+          const d = new Date(updatedAt);
+          document.getElementById('updated-at').textContent =
+            'Последнее обновление: ' + d.toLocaleDateString('ru-RU') + ' ' + d.toLocaleTimeString('ru-RU');
+        } else {
+          document.getElementById('updated-at').textContent = 'Таблица ещё не загружена';
+        }
+      } catch(e) {
+        allRows = [];
+      }
+      renderTable();
+    }
+
+    function getMethods(rows) {
+      const methods = new Set();
+      if (!rows.length) return [];
+      for (const key of Object.keys(rows[0])) {
+        if (key.endsWith('_итого')) {
+          methods.add(key.slice(0, -'_итого'.length));
+        }
+      }
+      return [...methods].sort();
+    }
+
+    function parsePrice(s) {
+      if (!s) return null;
+      const n = parseFloat(String(s).replace(/[^0-9.]/g, ''));
+      return isNaN(n) ? null : n;
+    }
+
+    function renderChart(rows, methods) {
+      const ctx = document.getElementById('chart-container');
+
+      if (chart) {
+        chart.destroy();
+        chart = null;
+      }
+
+      if (!rows.length || !methods.length) return;
+
+      const weights = rows.map(r => parseFloat(r.weight_kg));
+      const datasets = methods.map(m => ({
+        label: m,
+        data: rows.map(r => parsePrice(r[m + '_итого'])),
+        borderColor: METHOD_COLORS[m] || '#999',
+        backgroundColor: 'transparent',
+        tension: 0.3,
+        pointRadius: 1,
+        borderWidth: 2,
+      }));
+
+      chart = new Chart(ctx, {
+        type: 'line',
+        data: { labels: weights, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { position: 'top' },
+            tooltip: {
+              callbacks: {
+                label: item => item.dataset.label + ': $' + (item.parsed.y ?? '—'),
+              },
+            },
+          },
+          scales: {
+            x: { title: { display: true, text: 'Вес (кг)' } },
+            y: { title: { display: true, text: 'Итого ($)' }, beginAtZero: true },
+          },
+        },
+      });
+    }
+
+    function renderTable() {
+      const city = document.getElementById('city-select').value;
+      const rows = allRows.filter(r => r.city === city && parseFloat(r.weight_kg) <= 5);
+
+      if (!rows.length) {
+        document.getElementById('prices-head').innerHTML = '';
+        document.getElementById('prices-body').innerHTML = '';
+        document.getElementById('empty-msg').style.display = 'block';
+        if (chart) { chart.destroy(); chart = null; }
+        return;
+      }
+      document.getElementById('empty-msg').style.display = 'none';
+
+      const methods = getMethods(rows);
+      const fields = ['доставка', 'обработка', 'комиссия', 'итого'];
+
+      renderChart(rows, methods);
+
+      let headHtml = '<tr><th rowspan="2">Вес (кг)</th>';
+      methods.forEach(m => {
+        headHtml += '<th colspan="' + fields.length + '">' + esc(m) + '</th>';
+      });
+      headHtml += '</tr><tr>';
+      methods.forEach(() => {
+        fields.forEach(f => { headHtml += '<th>' + f + '</th>'; });
+      });
+      headHtml += '</tr>';
+      document.getElementById('prices-head').innerHTML = headHtml;
+
+      let bodyHtml = '';
+      rows.forEach(row => {
+        bodyHtml += '<tr><td>' + row.weight_kg + '</td>';
+        methods.forEach(m => {
+          fields.forEach(f => {
+            const key = m + '_' + f;
+            const val = row[key] || '—';
+            bodyHtml += '<td>' + esc(String(val)) + '</td>';
+          });
+        });
+        bodyHtml += '</tr>';
+      });
+      document.getElementById('prices-body').innerHTML = bodyHtml;
+    }
+
+    function esc(s) {
+      const d = document.createElement('div');
+      d.textContent = s;
+      return d.innerHTML;
+    }
+
+    (async () => {
+      await loadCities();
+      await loadPrices();
+      document.getElementById('city-select').addEventListener('change', loadPrices);
+    })();
+  </script>
+</body>
+</html>
